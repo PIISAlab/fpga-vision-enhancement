@@ -39,23 +39,43 @@ The manuscript also provides [Scene 3 input and ModelSim output, Figure 3, lines
 
 ## Architecture
 
+### HSV–DCP algorithm flow
+
+<a href="docs/assets/hsv-dcp-algorithm.svg"><img src="docs/assets/hsv-dcp-algorithm.svg" alt="HSV–DCP computational flow: channel maximum and 1×1 dark channel feed saturation, HSV modulation and transmission; the brightest eligible pixel updates atmospheric light for the next frame; transmission floor, scattering inversion with clipping and gamma correction produce the enhanced RGB pixel" width="800"></a>
+
+*Open the [algorithm flow diagram](docs/assets/hsv-dcp-algorithm.svg) at full size.*
+
+The estimator uses a windowless (1×1) dark channel and HSV-modulated transmission (Eqs. 3–7). Because `{Cmax, Cmin}` forms a 16-bit ROM address, saturation, value and the modulation term need no separate datapaths. The atmospheric light `A[f]` is held constant while frame `f` is restored and is updated at the next start of frame. [Manuscript §2–3][paper-algorithm].
+
 ### Hardware–software partition
 
 The HPS utility writes the image through the heavyweight bridge and controls Pixel DMA through the lightweight bridge. Platform Designer connects the VGA subsystem's outgoing pixel stream to the custom core and returns the processed stream to the display subsystem. [HPS memory access and DMA setup, lines 25–72][hps-viewer]; [Qsys stream connections, lines 1230–1255][qsys-stream].
 
-<img src="docs/assets/readme-system.svg" alt="HPS loads an RGB24 image into SDRAM; Pixel DMA streams it through enhancement to VGA, with a separate lightweight DMA-control path" width="600">
+<a href="docs/assets/readme-system.svg"><img src="docs/assets/readme-system.svg" alt="HPS loads an RGB24 image into SDRAM; Pixel DMA streams it through enhancement to VGA, with a separate lightweight DMA-control path" width="600"></a>
+
+*Open the [system architecture diagram](docs/assets/readme-system.svg) at full size.*
 
 The display subsystem includes DMA, an RGB resampler, a dual-clock FIFO and a VGA controller. A live video-input subsystem exists in the platform sources, but its presence does not establish an end-to-end camera demonstration. [VGA subsystem modules/connections, lines 137–225][vga-system]; [current validation limits][build-status].
 
 ### Maintained RTL pipeline
 
-<img src="docs/assets/readme-pipeline.svg" alt="Current 1×1 RTL: channel extrema, registered features, transmission lookup, scaling and floor, reciprocal restoration and gamma; aligned RGB feeds atmospheric estimation and restoration" width="600">
+<a href="docs/assets/readme-pipeline.svg"><img src="docs/assets/readme-pipeline.svg" alt="Current 1×1 RTL: channel extrema, registered features, transmission lookup, scaling and floor, reciprocal restoration and gamma; aligned RGB feeds atmospheric estimation and restoration" width="600"></a>
+
+*Open the [RTL pipeline diagram](docs/assets/readme-pipeline.svg) at full size.*
 
 The diagram follows the **preserved snapshot RTL**, including the registered `dark_channel_1x1` stage and parallel atmospheric-light estimator. [Stage wiring, lines 71–127][rtl-pipeline]; [feature/transmission stages, lines 247–362][rtl-features]; [restoration/atmospheric estimation, lines 368–486][rtl-restoration].
 
 - **Windowless features:** per-pixel channel extrema address a 65,536-entry × 10-bit transmission ROM. The manuscript motivates this mapping through the 1×1 identity $C_{\min}=V(1-S)$, avoiding a spatial neighborhood in the estimator. [RTL, lines 247–303][rtl-features]; [manuscript §2, lines 31–39][paper-algorithm].
 - **Controlled restoration:** the current instance uses `STRENGTH=256` and `T_FLOOR=102`; reciprocal lookup, signed multiplication and clipping implement restoration. Gamma correction uses separate channel lookups. [RTL parameters/clamp][rtl-features]; [restoration, lines 368–458][rtl-restoration]; [gamma, lines 145–189][rtl-gamma].
 - **Stream control and comparison:** `src_ready` gates processing; SOP/EOP and the original pixel stream are delayed alongside the core. `SW[0]=0` selects the delayed original and `SW[0]=1` selects enhancement. The RTL declares `TOTAL_DELAY=11`; stall and frame-boundary correctness still require dedicated regression evidence. [RTL control/mux, lines 3–59 and 130–139][rtl-control]; [board switch connection, lines 414–418][board-switch]; [verification plan][verification].
+
+### HSV–DCP dehazing core
+
+<a href="docs/assets/hsv-dcp-core.svg"><img src="docs/assets/hsv-dcp-core.svg" alt="HSV–DCP core datapath: Avalon-ST stream in, Cmax/Cmin features, align register, transmission ROM, floor, restore RGB with reciprocal ROM and DSPs, gamma ROMs and stream out; a 5-cycle pixel delay feeds atmospheric-light estimation, and an 11-stage framing delay carries SOP/EOP; three on-chip tables total 675,840 bits" width="800"></a>
+
+*Open the [core datapath diagram](docs/assets/hsv-dcp-core.svg) at full size. Clock and timing figures in the diagram header should be read together with [Reported results](#reported-results) and [Verification status](#verification-status).*
+
+The core diagram shows per-stage cycle counts, stream-control alignment and the three on-chip tables: the 65,536 × 10-bit transmission ROM, the 1,024 × 14-bit reciprocal ROM and three 256 × 8-bit gamma ROMs. Editable sources for both diagrams: [`docs/hsv-dcp-diagrams.drawio`](docs/hsv-dcp-diagrams.drawio) (open with [diagrams.net](https://app.diagrams.net/)).
 
 For the scattering model, transmission formulation and fixed-point rationale, read [manuscript §2–3][paper-algorithm]. Algorithm intent and current-source validation are separate evidence layers.
 
